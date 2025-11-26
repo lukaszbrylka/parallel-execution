@@ -2,13 +2,18 @@
 package com.lukasz.ui.driver;
 
 import org.openqa.selenium.WebDriver;
-import org.openqa.selenium.chrome.ChromeDriver;
-import org.openqa.selenium.firefox.FirefoxDriver;
+import org.openqa.selenium.remote.RemoteWebDriver;
+import org.openqa.selenium.chrome.ChromeOptions;
+import org.openqa.selenium.firefox.FirefoxOptions;
 import io.github.bonigarcia.wdm.WebDriverManager;
+
+import java.net.MalformedURLException;
+import java.net.URI;
+import java.net.URL;
 
 public class DriverManager {
     private static DriverManager instance;
-    private WebDriver driver;
+    private static final ThreadLocal<WebDriver> driverThreadLocal = new ThreadLocal<>();
 
     private DriverManager() {
     }
@@ -20,28 +25,34 @@ public class DriverManager {
         return instance;
     }
 
-    public WebDriver getDriver(String browser) {
-        if (driver == null) {
-            switch (browser.toLowerCase()) {
-                case "chrome":
+    public void setDriver(String browser) {
+        try {
+            URL hubUrl = URI.create("http://100.84.220.184:4444").toURL();
+            WebDriver driver = switch (browser.toLowerCase()) {
+                case "chrome" -> {
                     WebDriverManager.chromedriver().setup();
-                    driver = new ChromeDriver();
-                    break;
-                case "firefox":
+                    yield new RemoteWebDriver(hubUrl, new ChromeOptions());
+                }
+                case "firefox" -> {
                     WebDriverManager.firefoxdriver().setup();
-                    driver = new FirefoxDriver();
-                    break;
-                default:
-                    throw new IllegalArgumentException("Unsupported browser: " + browser);
-            }
+                    yield new RemoteWebDriver(hubUrl, new FirefoxOptions());
+                }
+                default -> throw new IllegalArgumentException("Unsupported browser: " + browser);
+            };
+            driverThreadLocal.set(driver);
+        } catch (MalformedURLException e) {
+            throw new RuntimeException("Invalid Hub URL", e);
         }
-        return driver;
+    }
+
+    public WebDriver getDriver() {
+        return driverThreadLocal.get();
     }
 
     public void quitDriver() {
-        if (driver != null) {
-            driver.quit();
-            instance = null;
+        if (driverThreadLocal.get() != null) {
+            driverThreadLocal.get().quit();
+            driverThreadLocal.remove();
         }
     }
 }
